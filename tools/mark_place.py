@@ -229,6 +229,7 @@ def main(argv=None):
     parser.add_argument("--duration", type=float, default=DEFAULT_DURATION_SEC, help="GPS averaging window in seconds (default: 10)")
     parser.add_argument("--max-accuracy", type=float, default=DEFAULT_MAX_ACCURACY_M, help="Required max GPS accuracy in meters (default: 15)")
     parser.add_argument("--gps-file", type=str, default=GPS_FILENAME, help="Path to latest_gps.json")
+    parser.add_argument("--gps-port", type=str, default="auto", help="USB GPS port ('auto' searches, 'off' = phone GPS only)")
     parser.add_argument("--destinations-file", type=str, default=None, help="Explicit destinations JSON path override")
     ns = parser.parse_args(argv)
 
@@ -258,6 +259,13 @@ def main(argv=None):
 
     place_name = pos[0]
     aliases_raw = pos[1] if len(pos) >= 2 else ""
+    try:
+        from gps_serial import start_usb_gps
+
+        if start_usb_gps(gps_filename=ns.gps_file, port=ns.gps_port) is not None:
+            time.sleep(3.0)  # let the first USB fixes arrive
+    except Exception as exc:
+        print(f"[MarkPlace] USB GPS not started ({exc}) - using the phone GPS.")
     print(f"[MarkPlace] Stand at the entrance of '{place_name}' ({files['display_name']}).")
     print(f"[MarkPlace] Averaging GPS for {ns.duration:.0f} s (requiring accuracy < {ns.max_accuracy:.0f} m)...")
     avg = collect_averaged_entrance(
