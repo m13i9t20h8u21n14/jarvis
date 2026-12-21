@@ -873,6 +873,11 @@ class NavLogger:
             return len(rows) > 1
         except OSError:
             return False
+        except (csv.Error, UnicodeDecodeError, ValueError):
+            # Damaged file (e.g. NUL bytes after a power cut mid-write): treat it as data so it is
+            # rotated aside and a fresh log starts, instead of crashing Jarvis at start-up.
+            print(f"[Nav Log] '{path}' is damaged (power cut?) - moving it aside and starting a new log.")
+            return True
 
     @staticmethod
     def _rotated_sort_key(path, stem_name, ext):
