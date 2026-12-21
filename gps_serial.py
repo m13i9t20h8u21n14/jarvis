@@ -261,11 +261,17 @@ class SerialLineReader:
             pass
 
 
+JETSON_HEADER_UART = "/dev/ttyTHS1"
+
+
 def candidate_ports():
     """Likely GPS ports, most likely first."""
     ports = []
     for pattern in ("/dev/ttyACM*", "/dev/ttyUSB*", "/dev/serial/by-id/*"):
         ports.extend(sorted(glob.glob(pattern)))
+    # Jetson Nano 40-pin header UART (pins 8 = TX, 10 = RX): a GPS wired straight to the board.
+    if os.path.exists(JETSON_HEADER_UART):
+        ports.append(JETSON_HEADER_UART)
     if sys.platform.startswith("win"):
         try:
             from serial.tools import list_ports

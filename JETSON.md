@@ -106,6 +106,10 @@ tall buildings) - keep the antenna facing the sky.
 | TX     | RXD    |
 | RX     | TXD    |
 
+**Or wire the NEO-6M straight to the Jetson's 40-pin header (no adapter):** VCC -> pin 2 (5V),
+GND -> pin 6, module TX -> pin 10, module RX -> pin 8. It shows up as `/dev/ttyTHS1`. Free the port
+once on the host: `sudo systemctl stop nvgetty && sudo systemctl disable nvgetty`.
+
 A ready USB stick (VK-172) needs no wiring. The first fix after power-on can take 1-5 minutes
 outdoors; the module's LED blinks once a second when it has a fix.
 

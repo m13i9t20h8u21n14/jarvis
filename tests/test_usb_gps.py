@@ -199,3 +199,11 @@ def test_refresh_map_rejects_map_without_paths(tmp_path):
     files = {"key": "siddaganga_mutt", "display_name": "Siddaganga Mutt", "osm_file": str(osm)}
     rc = rcm.refresh(files=files, urlopen=lambda req, timeout=0: _Resp(empty), export_graph=False, log=lambda m: None)
     assert rc == 4 and not list(tmp_path.glob("*.bak-*"))
+
+
+def test_jetson_header_uart_is_searched_last(monkeypatch):
+    monkeypatch.setattr(gps_serial.glob, "glob", lambda pat: ["/dev/ttyUSB0"] if "USB" in pat else [])
+    real_exists = os.path.exists
+    monkeypatch.setattr(gps_serial.os.path, "exists",
+                        lambda p: True if p == gps_serial.JETSON_HEADER_UART else real_exists(p))
+    assert gps_serial.candidate_ports() == ["/dev/ttyUSB0", "/dev/ttyTHS1"]
