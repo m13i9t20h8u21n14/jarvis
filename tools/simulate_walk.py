@@ -37,7 +37,7 @@ def offset_lat_lon(lat, lon, north_m=0.0, east_m=0.0):
     return float(lat) + d_lat, float(lon) + d_lon
 
 
-def _resolve_start(start_arg, campus_graph):
+def _resolve_start(start_arg, campus_graph, destinations=None):
     raw = str(start_arg or "Main Gate").strip()
     if "," in raw:
         parts = [p.strip() for p in raw.split(",", 1)]
@@ -45,7 +45,13 @@ def _resolve_start(start_arg, campus_graph):
     mg = campus_graph.get("main_gate")
     if raw.lower() in ("main gate", "gate", "") and mg is not None:
         return float(mg["lat"]), float(mg["lon"])
-    raise ValueError(f"Unsupported --start value '{start_arg}'. Use 'Main Gate' or 'lat,lon'.")
+    if destinations:
+        status, place = match_destination(raw, destinations)
+        if status == "ambiguous" and place:
+            place = place[0]
+        if status != "none" and place:
+            return float(place["lat"]), float(place["lon"])
+    raise ValueError(f"Unknown --start '{start_arg}'. Use 'Main Gate', a place name like 'rice mill', or 'lat,lon'.")
 
 
 def _resample_polyline_1hz(polyline_coords, speed_mps=1.2, dest_lat=None, dest_lon=None, is_water=False):
@@ -441,7 +447,7 @@ def run_simulation(
     with open(graph_path, "r", encoding="utf-8") as f:
         campus_graph = json.load(f)
     destinations = load_destinations(destinations_path, route_optimizer=ro)
-    start_coords = _resolve_start(start, campus_graph)
+    start_coords = _resolve_start(start, campus_graph, destinations)
 
     details, events = build_scenario_fixes(
         ro=ro,
@@ -516,7 +522,7 @@ def run_simulation(
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Simulate campus GPS walk to gps_receiver via Traccar JSON POST")
     parser.add_argument("--dest", default="Dining Hall", help="Destination name or alias")
-    parser.add_argument("--start", default="Main Gate", help="'Main Gate' or 'lat,lon'")
+    parser.add_argument("--start", default="Main Gate", help="'Main Gate', a place name (e.g. 'rice mill') or 'lat,lon'")
     parser.add_argument("--speed", type=float, default=1.2, help="Walking speed in m/s (default 1.2)")
     parser.add_argument("--noise-m", type=float, default=3.0, help="GPS horizontal jitter radius in meters (default 3)")
     parser.add_argument("--accuracy", type=float, default=8.0, help="Reported GPS accuracy in meters (default 8)")
