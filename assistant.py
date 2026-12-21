@@ -110,6 +110,7 @@ def parse_args(argv=None):
     parser.add_argument("--debug-wake", dest="debug_wake", action="store_true", default=False, help="Print live wake diagnostics and speech-end-to-wake delay")
     parser.add_argument("--gps-port", type=str, default=None, help="USB GPS serial port, e.g. /dev/ttyUSB0. 'auto' (default) searches for one, 'off' uses only the phone GPS")
     parser.add_argument("--gps-baud", type=int, default=None, help="USB GPS baud rate (default: detected automatically)")
+    parser.add_argument("--goto", type=str, default=None, help="Demo: start navigating to this place by itself as soon as GPS is good (e.g. --goto \"rice mill\"). Uses the phone GPS only")
     args, _unknown = parser.parse_known_args(argv)
     return args
 
@@ -707,6 +708,24 @@ def _load_spoken_destinations(destinations_path="destinations.json"):
     except Exception as exc:
         print(f"[TTS Cache] Failed reading destinations from '{destinations_path}': {exc}")
         return []
+
+
+def resolve_goto_destination(name, destinations_path="destinations.json"):
+    """Return the spoken name of the destination matching `name` (spoken name, OSM name or alias), else None."""
+    want = " ".join(str(name or "").lower().split())
+    if not want:
+        return None
+    try:
+        with open(destinations_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return None
+    items = data.get("destinations", []) if isinstance(data, dict) else data
+    for item in items:
+        names = [item.get("spoken_name"), item.get("osm_name")] + list(item.get("aliases") or [])
+        if want in {" ".join(str(n).lower().split()) for n in names if n}:
+            return str(item.get("spoken_name") or item.get("osm_name"))
+    return None
 
 
 def _load_destination_aliases(destinations_path="destinations.json"):
@@ -2058,6 +2077,8 @@ def main():
 
     # USB GPS module (NEO-6M / NEO-M8N via USB-TTL, VK-172, ...): preferred over the phone when it has a fix.
     usb_gps_port = args.gps_port if getattr(args, "gps_port", None) else APP_CONFIG.get("gps_port", "auto")
+    if getattr(args, "goto", None) and not getattr(args, "gps_port", None):
+        usb_gps_port = "off"  # demo: phone GPS only
     usb_gps_baud = getattr(args, "gps_baud", None) or APP_CONFIG.get("gps_baud")
     try:
         from gps_serial import start_usb_gps
@@ -2179,6 +2200,31 @@ def main():
             time.sleep(0.5)
 
     threading.Thread(target=check_initial_gps, daemon=True).start()
+
+    goto_name = getattr(args, "goto", None)
+    if goto_name:
+        goto_dest = resolve_goto_destination(goto_name, campus_files["destinations_file"])
+        if goto_dest is None:
+            print(f"[Demo] Unknown place '{goto_name}'. Places: "
+                  + ", ".join(n for n, _ in _load_spoken_destinations(campus_files["destinations_file"])))
+        else:
+            print(f"[Demo] Will start navigation to {goto_dest} as soon as the GPS fix is good.")
+
+            def auto_goto():
+                last_note = 0.0
+                while not quit_flag:
+                    cur = get_best_recent_location(max_accuracy_m=route_optimizer.start_max_accuracy_m)
+                    valid_fix, _ = route_optimizer.validate_gps_fix(cur, for_start=True)
+                    if valid_fix:
+                        print(f"[Demo] GPS ready (accuracy {getattr(cur, 'accuracy', None)} m) - starting route to {goto_dest}.")
+                        question_queue.put((f"take me to {goto_dest}", False))
+                        return
+                    if time.time() - last_note > 20.0:
+                        print("[Demo] Waiting for a good phone GPS fix (Traccar running? standing outdoors?)")
+                        last_note = time.time()
+                    time.sleep(1.0)
+
+            threading.Thread(target=auto_goto, daemon=True).start()
     
         # Alert Cooldown Constants
     HAZARD_COOLDOWN = 1.5  # Cooldown for new/different obstacles
