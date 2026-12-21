@@ -322,7 +322,7 @@ def save_latest_gps(data, filename=GPS_FILENAME, max_accuracy_m=DEFAULT_GOOD_ACC
                 pass
     return True
 
-def get_current_location(filename=GPS_FILENAME, max_age=None):
+def _get_current_location_file(filename=GPS_FILENAME, max_age=None):
     """
     Returns the latest fix plus its age in seconds as a LocationResult,
     measuring age against the fix's own phone timestamp (falling back to arrival time
@@ -359,18 +359,19 @@ def get_current_location(filename=GPS_FILENAME, max_age=None):
         return None
 
 
-def get_best_recent_location(
+def _get_best_recent_location_file(
     filename=GPS_FILENAME,
     max_age=10.0,
     max_accuracy_m=DEFAULT_GOOD_ACC_LIMIT_M,
     window_sec=RECENT_GOOD_FIX_WINDOW_SEC,
+    explain=True,
 ):
     """
     Return the newest valid fix received within `window_sec` (default 5 s), unless it is much
     worse (> 2x and >= 10 m) than an older fix in that window, in which case the better fix is
     returned. Falls back to `get_current_location()` if no recent history entry qualifies.
     """
-    cur = get_current_location(filename=filename, max_age=max_age)
+    cur = _get_current_location_file(filename=filename, max_age=max_age)
     key = os.path.abspath(filename)
     now = time.time()
     candidates = []
@@ -418,9 +419,83 @@ def get_best_recent_location(
         if best is not newest and _is_much_worse(newest[0], best[0]):
             return best[2]
         return newest[2]
-    if cur is None:
+    if cur is None and explain:
         _explain_missing_fix(filename, max_age)
     return cur
+
+
+# ---------------------------------------------------------------------------
+# USB GPS (gps_serial.py) + phone (Traccar) fixes: use the better source
+# ---------------------------------------------------------------------------
+# A USB GPS fix counts as current while it is at most this old (it arrives every second).
+USB_FIX_FRESH_SEC = 3.0
+
+
+def _usb_sibling(filename):
+    folder = os.path.dirname(os.path.abspath(filename))
+    base, ext = os.path.splitext(os.path.basename(filename))
+    return os.path.join(folder, f"{base}_usb{ext or '.json'}")
+
+
+def _acc_or_none(res):
+    try:
+        return float(res.accuracy) if res is not None and res.accuracy is not None else None
+    except (ValueError, TypeError):
+        return None
+
+
+def choose_gps_source(phone_res, usb_res, usb_fresh_sec=USB_FIX_FRESH_SEC):
+    """
+    Prefer the USB GPS fix while it is fresh; fall back to the phone fix when the USB GPS has no
+    fix, is stale, or is much worse (> 2x and >= 10 m) than a phone fix.
+    """
+    if usb_res is None:
+        return phone_res
+    if usb_res.age is not None and usb_res.age > float(usb_fresh_sec):
+        return phone_res if phone_res is not None else usb_res
+    if phone_res is None:
+        return usb_res
+    ua, pa = _acc_or_none(usb_res), _acc_or_none(phone_res)
+    if ua is not None and pa is not None and _is_much_worse(ua, pa):
+        return phone_res
+    return usb_res
+
+
+def get_current_location(filename=GPS_FILENAME, max_age=None):
+    """
+    Returns the latest fix plus its age in seconds as a LocationResult (None if missing or
+    older than max_age). Uses the USB GPS fix when one is available (see choose_gps_source).
+    """
+    phone = _get_current_location_file(filename=filename, max_age=max_age)
+    usb_path = _usb_sibling(filename)
+    if not os.path.exists(usb_path):
+        return phone
+    usb = _get_current_location_file(filename=usb_path, max_age=max_age)
+    return choose_gps_source(phone, usb)
+
+
+def get_best_recent_location(
+    filename=GPS_FILENAME,
+    max_age=10.0,
+    max_accuracy_m=DEFAULT_GOOD_ACC_LIMIT_M,
+    window_sec=RECENT_GOOD_FIX_WINDOW_SEC,
+):
+    """
+    Return the newest valid fix received within `window_sec` (default 5 s), unless it is much
+    worse (> 2x and >= 10 m) than an older fix in that window, in which case the better fix is
+    returned. A fresh USB GPS fix is preferred over the phone fix (see choose_gps_source).
+    """
+    usb_path = _usb_sibling(filename)
+    usb = None
+    if os.path.exists(usb_path):
+        usb = _get_current_location_file(filename=usb_path, max_age=max_age)
+        ua = _acc_or_none(usb)
+        if usb is not None and ua is not None and ua > float(max_accuracy_m):
+            usb = None
+    phone = _get_best_recent_location_file(filename=filename, max_age=max_age,
+                                           max_accuracy_m=max_accuracy_m, window_sec=window_sec,
+                                           explain=usb is None)
+    return choose_gps_source(phone, usb)
 
 
 _MISSING_FIX_LOG = {"t": 0.0}
@@ -433,7 +508,7 @@ def _explain_missing_fix(filename, max_age):
     if now - _MISSING_FIX_LOG["t"] < 5.0:
         return
     _MISSING_FIX_LOG["t"] = now
-    raw = get_current_location(filename=filename, max_age=None)
+    raw = _get_current_location_file(filename=filename, max_age=None)
     if raw is None:
         if now - _MISSING_FIX_LOG.get("none_t", 0.0) < 60.0:
             return

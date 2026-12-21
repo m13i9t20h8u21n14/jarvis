@@ -181,6 +181,7 @@ def main(argv=None):
     parser.add_argument("--gps-file", type=str, default=GPS_FILENAME)
     parser.add_argument("--port", type=int, default=8081)
     parser.add_argument("--no-receiver", action="store_true", help="Do not start a GPS receiver / USB tunnel here")
+    parser.add_argument("--gps-port", type=str, default="auto", help="USB GPS port ('auto' searches, 'off' = phone GPS only)")
     parser.add_argument("--list", action="store_true", help="List recorded routes and exit")
     args = parser.parse_args(argv)
 
@@ -215,6 +216,12 @@ def main(argv=None):
                 print(f"[Record] USB tunnel not started ({exc}) - run tools/adb_gps_bridge.py if GPS does not arrive.")
         else:
             print(f"[Record] Using the GPS receiver already running on port {args.port}")
+        try:
+            from gps_serial import start_usb_gps
+
+            start_usb_gps(gps_filename=args.gps_file, port=args.gps_port)
+        except Exception as exc:
+            print(f"[Record] USB GPS not started ({exc}) - using the phone GPS.")
 
     print(f"[Record] Campus: {files['display_name']}   Destination: {dest['spoken_name']}")
     print(f"[Record] Waiting for a good GPS fix (accuracy under {args.max_accuracy:.0f} m). Stand at the start, under open sky.")

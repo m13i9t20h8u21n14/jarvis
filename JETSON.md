@@ -89,3 +89,74 @@ python3 assistant.py --no-show
 
 "System throttled due to Overcurrent" means too little power. Use a **5V 4A barrel-jack
 adapter with the jumper on J48**, and `sudo nvpmodel -m 0 && sudo jetson_clocks` on the host.
+
+## USB GPS module (NEO-6M / NEO-M8N / VK-172)
+
+A GPS module plugged into the Jetson gives a fresh fix every second, so there are no old or missing
+fixes from the phone. Jarvis uses the module whenever it has a fix and falls back to the phone GPS
+(Traccar) automatically. Accuracy is about the same as the phone (3-5 m in open sky, worse near
+tall buildings) - keep the antenna facing the sky.
+
+**Wiring (NEO-6M through a CP2102 USB-serial adapter, 4 female-female jumpers):**
+
+| NEO-6M | CP2102 |
+|--------|--------|
+| VCC    | 5V     |
+| GND    | GND    |
+| TX     | RXD    |
+| RX     | TXD    |
+
+A ready USB stick (VK-172) needs no wiring. The first fix after power-on can take 1-5 minutes
+outdoors; the module's LED blinks once a second when it has a fix.
+
+**1. On the Jetson (host, not the container) check that it shows up:**
+
+```bash
+ls /dev/ttyUSB* /dev/ttyACM*        # CP2102 -> /dev/ttyUSB0, VK-172 -> /dev/ttyACM0
+sudo cat /dev/ttyUSB0               # lines starting with $GPGGA / $GPRMC = working (Ctrl+C)
+```
+
+If `/dev/ttyUSB0` appears and then disappears, remove `brltty`: `sudo apt remove brltty`.
+
+**2. Give the container access to USB devices (once).** Save the current container, then make a
+new one with `--privileged -v /dev:/dev`:
+
+```bash
+sudo docker commit jarvis jarvis-image
+sudo docker rm -f jarvis
+sudo docker run -it --name jarvis --runtime nvidia --network host --privileged \
+  -v /dev:/dev -v /home/vikas/jarvis:/jarvis \
+  -v /run/user/1000/pulse:/run/user/1000/pulse \
+  -v /home/vikas/.config/pulse/cookie:/root/.config/pulse/cookie:ro \
+  -e PULSE_SERVER=unix:/run/user/1000/pulse/native \
+  jarvis-image bash
+```
+
+Next time just use `sudo docker start -ai jarvis`.
+
+**3. Test it inside the container:**
+
+```bash
+cd /jarvis
+python3 gps_serial.py               # finds the port + speed by itself; prints each fix
+python3 gps_serial.py /dev/ttyUSB0 9600    # if auto-detect fails
+```
+
+**4. Run Jarvis as usual.** The module is found automatically (`--gps-port auto`). Use
+`--gps-port off` to use only the phone, or `--gps-port /dev/ttyUSB0` to name the port.
+`tools/record_route.py` uses the module too.
+
+## Update the campus map from the internet
+
+Routing works offline on the campus `.osm` file. To get paths you or others added on
+openstreetmap.org, run this with internet (phone hotspot data):
+
+```bash
+python3 tools/refresh_campus_map.py                       # active campus
+python3 tools/refresh_campus_map.py --campus college
+python3 tools/refresh_campus_map.py --dry-run             # download and check only
+```
+
+It downloads the same area, checks it has walkable paths, keeps the old file as
+`siddaganga.osm.bak-<date>`, installs the new one and rebuilds the graph. Restart Jarvis afterwards.
+To undo, copy the `.bak` file back over `siddaganga.osm`.

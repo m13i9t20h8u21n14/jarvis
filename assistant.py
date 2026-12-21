@@ -108,6 +108,8 @@ def parse_args(argv=None):
     parser.add_argument("--jetson", dest="jetson", action="store_true", default=None, help="Use the Jetson profile (TensorRT, lighter depth, Vosk instead of Whisper). Auto-detected on a Jetson")
     parser.add_argument("--no-jetson", dest="jetson", action="store_false", help="Force the laptop profile even on a Jetson")
     parser.add_argument("--debug-wake", dest="debug_wake", action="store_true", default=False, help="Print live wake diagnostics and speech-end-to-wake delay")
+    parser.add_argument("--gps-port", type=str, default=None, help="USB GPS serial port, e.g. /dev/ttyUSB0. 'auto' (default) searches for one, 'off' uses only the phone GPS")
+    parser.add_argument("--gps-baud", type=int, default=None, help="USB GPS baud rate (default: detected automatically)")
     args, _unknown = parser.parse_known_args(argv)
     return args
 
@@ -2053,7 +2055,17 @@ def main():
             print(f"[GPS] Could not start automatic USB tunnel ({exc}). Run tools/adb_gps_bridge.py.")
     else:
         print("[GPS] Existing GPS receiver detected on port 8081; reusing it.")
-    
+
+    # USB GPS module (NEO-6M / NEO-M8N via USB-TTL, VK-172, ...): preferred over the phone when it has a fix.
+    usb_gps_port = args.gps_port if getattr(args, "gps_port", None) else APP_CONFIG.get("gps_port", "auto")
+    usb_gps_baud = getattr(args, "gps_baud", None) or APP_CONFIG.get("gps_baud")
+    try:
+        from gps_serial import start_usb_gps
+        if start_usb_gps(gps_filename=GPS_FILENAME, port=usb_gps_port, baud=usb_gps_baud) is None:
+            print("[USB GPS] Disabled (--gps-port off); using the phone GPS only.")
+    except Exception as exc:
+        print(f"[USB GPS] Not started ({exc}); using the phone GPS only.")
+
     risk_engine = RiskScoringEngine()
     hazard_db = HazardDatabase()
     nav_tuning = get_nav_tuning(APP_CONFIG)

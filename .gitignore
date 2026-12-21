@@ -17,6 +17,7 @@ wake_training_data.zip
 logs/
 nav_log*.csv
 latest_gps.json
+latest_gps_usb.json
 # Recorded routes are walking tracks (location history) - kept out of the public repo
 routes/
 *.tmp
@@ -54,3 +55,4 @@ models/vosk/
 
 # Databases
 hazards.db
+*.osm.bak-*
