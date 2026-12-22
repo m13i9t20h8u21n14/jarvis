@@ -287,8 +287,11 @@ def candidate_ports():
     return out
 
 
-def probe_port(port, bauds=DEFAULT_BAUDS, seconds_per_baud=2.5, opener=SerialLineReader):
-    """Return (port, baud) if valid NMEA is heard on `port`, else None."""
+def probe_port(port, bauds=DEFAULT_BAUDS, seconds_per_baud=4.0, opener=SerialLineReader):
+    """Return (port, baud) if valid NMEA is heard on `port`, else None.
+
+    4 s per speed: an Arduino Uno forwarding the GPS restarts when the port opens (~2 s).
+    """
     for baud in bauds:
         reader = None
         try:
