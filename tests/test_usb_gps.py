@@ -207,3 +207,10 @@ def test_jetson_header_uart_is_searched_last(monkeypatch):
     monkeypatch.setattr(gps_serial.os.path, "exists",
                         lambda p: True if p == gps_serial.JETSON_HEADER_UART else real_exists(p))
     assert gps_serial.candidate_ports() == ["/dev/ttyUSB0", "/dev/ttyTHS1"]
+
+
+def test_satellites_in_view_adds_gps_and_beidou():
+    asm = NmeaFixAssembler(now=lambda: 1000.0)
+    asm.feed("$GPGSV,1,1,01,04,,,25,0*67")   # real lines from the project's module
+    asm.feed("$BDGSV,1,1,00,0*74")
+    assert asm.status["in_view"] == 1

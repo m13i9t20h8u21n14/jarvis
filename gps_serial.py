@@ -100,7 +100,7 @@ def parse_nmea(line):
     if tag == "GST":
         return {"type": "GST", "utc": p[1], "lat_sd": _f(p[6]), "lon_sd": _f(p[7])}
     if tag == "GSV":
-        return {"type": "GSV", "in_view": int(p[3]) if p[3].isdigit() else None}
+        return {"type": "GSV", "talker": parts[0][:2], "in_view": int(p[3]) if p[3].isdigit() else None}
     return None
 
 
@@ -117,6 +117,7 @@ class NmeaFixAssembler:
         self.gsa = None
         self.gst = None
         self.in_view = None
+        self._in_view_by_system = {}  # GP, GL, BD... each report their own count
         self.last_gga_seen = None   # None until the first GGA arrives
         self.first_seen = None      # time of the first valid sentence
         self.last_emitted_utc = None
@@ -161,8 +162,9 @@ class NmeaFixAssembler:
         kind = msg["type"]
         if kind == "GSV":
             if msg["in_view"] is not None:
-                self.in_view = msg["in_view"]
-                self.status["in_view"] = msg["in_view"]
+                self._in_view_by_system[msg["talker"]] = msg["in_view"]
+                self.in_view = sum(self._in_view_by_system.values())
+                self.status["in_view"] = self.in_view
             return None
         if kind == "GSA":
             self.gsa = msg
